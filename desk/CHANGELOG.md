@@ -2,6 +2,12 @@
 
 Newest first. "update career tool" shows the entries newer than the copy's version, in these plain words.
 
+## 0.13.40 (2026-12-09)
+- Fewer copies of the same job: when a job site lists one opening once per city ("General Manager (Remote, Dallas)", "General Manager (Remote, Tampa)"), only the first one reaches your page. A copy that arrives within 30 days of the first is skipped.
+- A new weekly suggestion: when you keep applying to jobs that one of your minimums ruled out (for example the industry rating), the Sunday suggestions offer to lower that minimum, so it stops hiding jobs you want. Nothing changes until you approve it.
+- If the daily scan's own settings are still on an older version after you update, the status line at the bottom of your job page says so, and the message for Erik includes it.
+- The optional web view that came with the original tool now uses a newer version of one package, which fixes 7 known security problems. Your job page and the daily scan don't use that view, so nothing changes for you.
+
 ## 0.13.39 (2026-11-05)
 - The optional web view that came with the original tool now uses newer versions of two packages that had known security problems. Your job page and the daily scan don't use that view, so nothing changes for you.
 

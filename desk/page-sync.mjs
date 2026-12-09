@@ -448,6 +448,8 @@ async function push(args) {
     const [what, fix, ...detail] = String(line).split('|');
     problem({ what: text(what, 200), fix: text(fix, 300), ...(detail.length ? { detail: text(detail.join('|'), 500) } : {}), since: at });
   }
+  const behind = scanSettingsBehind(args.updateFile);
+  if (behind) problem({ what: "Your daily scan's own settings are behind the rest of the tool.", fix: 'Copy the message for Erik; he sends you a 2-minute change.', detail: behind, since: at });
 
   // Postings
   const scores = Object.values(readDir(P.scores) || {}).filter(r => r?.verdict?.id && safeId(r.verdict.id));
@@ -815,6 +817,21 @@ function updateInfo(file) {
   if (newer <= 0) return null;
   const notes = (Array.isArray(c.changelog) ? c.changelog : []).flatMap(x => String(x.text || '').split('\n')).map(l => l.replace(/^[-*]\s*/, '').trim()).filter(Boolean).slice(0, 12).map(l => { const t = text(l, 1000); return t.length < 1000 ? t : t.slice(0, t.lastIndexOf(' ', 990)) + '…'; });
   return { to: c.latest, notes, needs_erik: Array.isArray(c.needs_erik) && c.needs_erik.length > 0 };
+}
+
+// The daily scan's own file (.github/) is the one part an update can't change from Claude.
+// Once she has the latest version, a difference left there is reported as a problem every
+// run, so it reaches her status line and the message for Erik instead of staying invisible.
+// While a newer version waits, its banner already says that part needs Erik.
+export function scanSettingsBehind(file) {
+  if (!file) return null;
+  const c = readJson(file, null);
+  const files = Array.isArray(c?.needs_erik) ? c.needs_erik.filter(f => typeof f === 'string' && /^\.github\/[\w./-]+$/.test(f)) : [];
+  if (!files.length || typeof c.latest !== 'string' || typeof c.current !== 'string') return null;
+  const v = x => x.split('.').map(Number);
+  const [a, b] = [v(c.latest), v(c.current)];
+  if ((a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) !== 0) return null; // an update waits, or this copy is ahead (the dev copy)
+  return `${files.slice(0, 3).join(', ')} differs from template ${text(c.latest, 20)}`;
 }
 
 if (isMain(import.meta.url)) {

@@ -92,3 +92,20 @@ test('lowering the bar needs 3 applications under it', () => {
   const s = analyze(cfg, three).find(x => x.id === 'threshold-down');
   assert.equal(s.patch.value, 3.0);
 });
+
+test('a minimum that rules out jobs she applied to anyway gets lowered to her lowest pick', () => {
+  const c = { ...cfg, dimensions: [{ id: 'industry', name: 'Industry', bucket: 'important', min: 3, anchors: { 5: 'a', 1: 'b' } }] };
+  const blocked = (id, rating, decision) => ({ id, recent: true, facts: {}, decision,
+    verdict: { id, score: null, status: 'dealbreaker', dream: false, dealbreakers: [`Industry rated ${rating}, under the 3 minimum`], ratings: [{ id: 'industry', score: rating }] } });
+  const recs = [blocked('a', 2, applied), blocked('b', 2, applied), blocked('c', 2, { status: 'interested', dates: { interested: '2026-10-10' } }), blocked('d', 1, null)];
+  const s = analyze(c, recs).find(x => x.id === 'min-industry');
+  assert.equal(s.patch.value, 2);
+  assert.deepEqual(s.patch.path, ['dimensions', { id: 'industry' }, 'min']);
+  // A 1 among her picks removes the minimum; skipped jobs never count.
+  const low = [...recs.slice(0, 2), blocked('e', 1, applied)];
+  assert.equal(analyze(c, low).find(x => x.id === 'min-industry').patch.value, 1);
+  const zero = [...recs.slice(0, 2), blocked('f', 0, applied)];
+  assert.equal(analyze(c, zero).find(x => x.id === 'min-industry').patch.value, null);
+  const skips = [1, 2, 3].map(i => blocked('s' + i, 2, skip('Industry')));
+  assert.ok(!analyze(c, skips).some(x => x.id === 'min-industry'));
+});

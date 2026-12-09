@@ -87,6 +87,21 @@ test('alerts: cleans links, drops repeats, filters and blocks', () => {
   assert.equal(json(d, 'daily.mjs', 'alerts', f).added, 0, 'a second run adds nothing');
 });
 
+test('alerts: a role reposted once per city comes in once', () => {
+  const d = profile();
+  const today = new Date().toISOString().slice(0, 10);
+  fs.appendFileSync(path.join(d, 'data', 'scan-history.tsv'), `https://www.linkedin.com/jobs/view/4000000001\t${today}\tgmail:LinkedIn alert\tVP Operations (Remote, Houston)\tBlacksmith Agency\tadded\n`
+    + `https://www.linkedin.com/jobs/view/4000000002\t${today}\tgmail:LinkedIn alert\tHead of Operations (Austin)\tBlacksmith Agency\tskipped_location\n`);
+  const f = path.join(d, 'alerts.json');
+  const li = (id, title, company = 'Blacksmith Agency') => ({ url: `https://www.linkedin.com/jobs/view/${id}`, title, company, location: 'Remote', source: 'LinkedIn alert' });
+  write(f, [li(4000000011, 'VP Operations (Remote, Dallas)'), li(4000000012, 'General Manager, Operations (Remote, Tampa)'), li(4000000013, 'General Manager, Operations (Remote, Miami)'),
+    li(4000000014, 'Head of Operations (Remote)'), li(4000000015, 'VP Operations (Remote, Denver)', 'Other Agency, Inc.')]);
+  const out = json(d, 'daily.mjs', 'alerts', f);
+  assert.equal(out.reposted, 2, 'the Dallas VP and the Miami GM are copies');
+  assert.deepEqual(out.added_jobs.map(j => j.url.slice(-2)), ['12', '14', '15'], 'a role filtered for location earlier may come back remote; another company is another role');
+  assert.match(read(path.join(d, 'data', 'scan-history.tsv')), /4000000011\t[^\n]*\tskipped_repost/);
+});
+
 test('todo: added first, old postings dropped, unscorable after 3 tries', () => {
   const d = profile();
   const old = new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 10), now = new Date().toISOString().slice(0, 10);

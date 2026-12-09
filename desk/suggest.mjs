@@ -66,6 +66,24 @@ export function analyze(cfg, recs) {
   const recent = recs.filter(r => r.recent && !closedFirst(r));
   const qual = recent.filter(r => r.verdict.status === 'qualified' && !r.verdict.dream);
 
+  // 0. A minimum that rules out jobs she goes for anyway: the rule is hiding jobs she wants.
+  // Checked first, because every other signal only sees jobs that got past the deal-breakers.
+  for (const dim of cfg.dimensions.filter(d => d.min != null)) {
+    const hit = r => (r.verdict.dealbreakers || []).some(x => x.startsWith(`${dim.name} `) && x.includes(`under the ${dim.min} minimum`));
+    const overrides = recent.filter(r => r.verdict.status === 'dealbreaker' && acted(r) && hit(r));
+    if (overrides.length < MIN_EVIDENCE) continue;
+    const rated = overrides.map(r => (r.verdict.ratings || []).find(x => x.id === dim.id)?.score).filter(s => typeof s === 'number');
+    if (!rated.length) continue;
+    const low = Math.min(...rated);
+    const min = low > 0 ? low : null;
+    if (min != null && min >= dim.min) continue;
+    const blocked = recent.filter(hit).length;
+    out.push({ id: `min-${dim.id}`.slice(0, 48), title: min == null ? `Stop letting "${dim.name}" rule jobs out` : `Lower your "${dim.name}" minimum from ${dim.min} to ${min}`,
+      why: `You went for ${overrides.length} jobs in the last ${WINDOW_DAYS / 7} weeks that your ${dim.name} minimum ruled out (lowest rating ${low}). It ruled out ${blocked} jobs in that time, so it's likely hiding others you'd want.`,
+      change: min == null ? `${dim.name} still counts toward every score, but no longer skips a job on its own.` : `Jobs rated ${min} on ${dim.name} get scored instead of skipped. ${dim.name} still counts toward every score.`,
+      patch: { op: 'set', path: ['dimensions', { id: dim.id }, 'min'], value: min } });
+  }
+
   // 1. The bar: too low (most qualified postings get skipped) or too high (she applied to ones below it).
   const qActed = qual.filter(acted), qSkipped = qual.filter(r => skipped(r));
   if (qActed.length + qSkipped.length >= 8 && qActed.length / (qActed.length + qSkipped.length) < 0.5 && qActed.length) {
@@ -192,7 +210,7 @@ function week() {
 const WEEK = /^\d{4}-W\d\d$/;
 const SID = /^[a-z0-9_-]{1,48}$/;
 // The only settings a suggestion may change.
-const ALLOWED = new Set(['threshold', 'dealbreakers.comp_floor', 'dealbreakers.excluded_industries', 'dealbreakers.company_size', 'dealbreakers.location', 'dimensions.*.bucket']);
+const ALLOWED = new Set(['threshold', 'dealbreakers.comp_floor', 'dealbreakers.excluded_industries', 'dealbreakers.company_size', 'dealbreakers.location', 'dimensions.*.bucket', 'dimensions.*.min']);
 const pathKey = pth => pth.map(k => (typeof k === 'object' ? '*' : k)).join('.');
 
 function setPath(obj, pth, op, value) {

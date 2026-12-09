@@ -17,7 +17,8 @@
  *       <file.json> is an array of jobs read from alert emails or web search:
  *       [{ url, title, company, location, source }]. Cleans each link, drops anything
  *       already seen, applies the block list and the title and location filters from
- *       portals.yml, appends the rest to data/pipeline.md (the next scan saves their
+ *       portals.yml, skips reposts (same company and title, city tag aside, seen in the last
+ *       30 days: job sites list one opening once per city), appends the rest to data/pipeline.md (the next scan saves their
  *       descriptions) and records every new job in data/scan-history.tsv.
  *
  *   node desk/daily.mjs relink <job site link> <employer link>
@@ -45,7 +46,8 @@ import { buildTitleFilterWithOverrides, buildTitleFilterOverrides, buildLocation
 import { SCAN_HISTORY_COLUMNS } from '../lib/scan-history-columns.mjs';
 import { readFrontMatter } from './lib/frontmatter.mjs';
 import { loadBlocklist, blockedBy } from './lib/blocklist.mjs';
-import { canonicalUrl, urlKey, seenKeys } from './lib/urls.mjs';
+import { canonicalUrl, urlKey, seenKeys, roleKey, recentRoleKeys } from './lib/urls.mjs';
+import { parseScanHistoryLine } from '../lib/scan-history-columns.mjs';
 import { DATA, ROOT, isMain, safeId, readYamlStrict } from './lib/env.mjs';
 import { parsePending, postingId } from './fetch-pending-jds.mjs';
 
@@ -59,6 +61,8 @@ const P = {
 };
 export const MAX_AGE_DAYS = 14;
 export const MAX_ATTEMPTS = 3;
+// A job whose company and title (city tag aside) got through this recently is a repost.
+export const REPOST_DAYS = 30;
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2) + '\n'); };
 const ids = (dir, ext) => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith(ext)).map(f => f.slice(0, -ext.length)).filter(safeId) : [];
@@ -134,7 +138,8 @@ async function alerts(file) {
   const locOk = buildLocationFilter(cfg.location_filter);
   const seen = seenKeys(DATA);
   const today = new Date().toISOString().slice(0, 10);
-  const counts = { read: jobs.length, bad_link: 0, already_seen: 0, blocked: 0, filtered_title: 0, filtered_location: 0, added: 0 };
+  const roles = recentRoleKeys(DATA, REPOST_DAYS, parseScanHistoryLine);
+  const counts = { read: jobs.length, bad_link: 0, already_seen: 0, reposted: 0, blocked: 0, filtered_title: 0, filtered_location: 0, added: 0 };
   const lists = loadBlocklist(DATA);
   const rows = [], lines = [], added = [];
   const one = s => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, 200);
@@ -151,7 +156,9 @@ async function alerts(file) {
     if (blockedBy(lists, company, url)) status = 'skipped_blacklist';
     else if (!titleOk(title, company)) status = 'skipped_title';
     else if (!locOk(location, url, title)) status = 'skipped_location';
-    counts[{ added: 'added', skipped_blacklist: 'blocked', skipped_title: 'filtered_title', skipped_location: 'filtered_location' }[status]]++;
+    else if (roles.has(roleKey(company, title))) status = 'skipped_repost';
+    counts[{ added: 'added', skipped_blacklist: 'blocked', skipped_title: 'filtered_title', skipped_location: 'filtered_location', skipped_repost: 'reposted' }[status]]++;
+    if (status === 'added') { const rk = roleKey(company, title); if (rk) roles.add(rk); }
     const portal = /web search/i.test(source) ? 'web:search' : `gmail:${source}`;
     rows.push(formatScanHistoryRow({ url, source: portal, title, company, location }, today, status));
     if (status !== 'added') continue;

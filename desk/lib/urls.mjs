@@ -50,6 +50,40 @@ export function urlKey(raw) {
   return u.toString();
 }
 
+/**
+ * Key for "the same role, reposted": company plus title without a trailing location tag.
+ * Job sites carry one opening as many listings that differ only in the city in brackets
+ * ("General Manager (Remote, Dallas)", "General Manager (Remote, Tampa)"), each with its own
+ * link, so the link key alone lets every copy through. '' when company or title is missing.
+ */
+export function roleKey(company, title) {
+  const norm = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+  let t = String(title ?? '').trim();
+  for (let i = 0; i < 3 && /\([^()]*\)\s*$/.test(t); i++) t = t.replace(/\s*\([^()]*\)\s*$/, '');
+  t = t.replace(/\s*[-–|,]\s*(remote|hybrid|on-?site)\b.*$/i, '');
+  const c = norm(company).replace(/\b(inc|llc|ltd|co|corp|corporation|company|gmbh)\b/g, '').trim();
+  const r = norm(t);
+  return c && r ? `${c}|${r}` : '';
+}
+
+/** Role keys of postings that got through in the last `days` days (scan history rows carry company and title). */
+export function recentRoleKeys(dataDir, days = 30, parse) {
+  const keys = new Set();
+  const hist = path.join(dataDir, 'data', 'scan-history.tsv');
+  if (!fs.existsSync(hist)) return keys;
+  const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+  for (const line of fs.readFileSync(hist, 'utf8').split('\n')) {
+    if (!line || line.startsWith('url\t')) continue;
+    const row = parse(line);
+    if (!row.first_seen || row.first_seen < since) continue;
+    // Only roles that got through: a copy filtered for its location may come back as a remote one.
+    if (/^skipped_/.test(row.status) && row.status !== 'skipped_repost') continue;
+    const k = roleKey(row.company, row.title);
+    if (k) keys.add(k);
+  }
+  return keys;
+}
+
 /** Every posting link already known: scan history, the pipeline, saved descriptions. */
 export function seenKeys(dataDir) {
   const keys = new Set();

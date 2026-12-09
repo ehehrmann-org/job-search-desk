@@ -220,6 +220,7 @@ desk/templates/scoring.example.yml
 desk/test-scoring.mjs
 desk/test/flows.test.mjs
 desk/test/page-docs.test.mjs
+desk/test/scan-settings.test.mjs
 desk/test/scoring.test.mjs
 desk/test/sites.test.mjs
 desk/test/suggest.test.mjs
